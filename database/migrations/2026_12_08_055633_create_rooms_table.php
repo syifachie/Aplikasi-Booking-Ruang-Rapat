@@ -17,7 +17,7 @@ return new class extends Migration
             $table->unsignedInteger('capacity');
             $table->string('location')->nullable();
             $table->text('facilities')->nullable();
-            $table->boolean('is_available')->default(true);
+            $table->boolean('is_active')->default(true);
             $table->timestamps();
         });
     }
