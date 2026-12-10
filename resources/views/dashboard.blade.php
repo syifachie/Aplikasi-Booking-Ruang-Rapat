@@ -9,10 +9,12 @@
             </p>
         </div>
 
-        <a href="{{ route('bookings.create', ['date' => $selectedDate]) }}"
-           class="inline-flex items-center px-4 py-2 rounded-lg bg-[#00336C] text-white text-sm font-medium hover:bg-[#002652] transition">
-            Ajukan Pemesanan
-        </a>
+        @if (auth()->check() && auth()->user()->role !== 'admin')
+            <a href="{{ route('bookings.create', ['date' => $selectedDate]) }}"
+               class="inline-flex items-center px-4 py-2 rounded-lg bg-[#00336C] text-white text-sm font-medium hover:bg-[#002652] transition">
+                Ajukan Pemesanan
+            </a>
+        @endif
     </x-slot>
 
     <!-- Ringkasan Statistik -->
@@ -108,18 +110,20 @@
                     </div>
                 </div>
 
-                <div class="mt-5 pt-3 border-t border-slate-100">
-                    @if ($room->is_active)
-                        <a href="{{ route('bookings.create', ['room_id' => $room->id, 'date' => $selectedDate]) }}"
-                           class="w-full inline-flex justify-center items-center px-4 py-2 rounded-lg border border-[#00336C] text-[#00336C] text-xs font-semibold hover:bg-[#00336C] hover:text-white transition">
-                            Pesan Ruang Ini
-                        </a>
-                    @else
-                        <span class="w-full inline-flex justify-center items-center px-4 py-2 rounded-lg bg-slate-100 text-slate-400 text-xs font-medium cursor-not-allowed">
-                            Ruangan Sedang Nonaktif
-                        </span>
-                    @endif
-                </div>
+                @if (auth()->check() && auth()->user()->role !== 'admin')
+                    <div class="mt-5 pt-3 border-t border-slate-100">
+                        @if ($room->is_active)
+                            <a href="{{ route('bookings.create', ['room_id' => $room->id, 'date' => $selectedDate]) }}"
+                               class="w-full inline-flex justify-center items-center px-4 py-2 rounded-lg border border-[#00336C] text-[#00336C] text-xs font-semibold hover:bg-[#00336C] hover:text-white transition">
+                                Pesan Ruang Ini
+                            </a>
+                        @else
+                            <span class="w-full inline-flex justify-center items-center px-4 py-2 rounded-lg bg-slate-100 text-slate-400 text-xs font-medium cursor-not-allowed">
+                                Ruangan Sedang Nonaktif
+                            </span>
+                        @endif
+                    </div>
+                @endif
             </div>
         @empty
             <div class="col-span-full bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
