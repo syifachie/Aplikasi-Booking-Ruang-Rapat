@@ -13,7 +13,7 @@ class DatabaseSeeder extends Seeder
     {
         // 1. Akun Admin
         User::updateOrCreate(
-            ['email' => 'admin@example.com'],
+            ['email' => 'admin@example.com'],   
             [
                 'name' => 'Admin Ruangan',
                 'password' => Hash::make('password123'),
