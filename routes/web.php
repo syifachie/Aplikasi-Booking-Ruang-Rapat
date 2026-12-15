@@ -10,8 +10,9 @@ use App\Models\Room;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-// Halaman Publik Utama: Formulir Booking Ruang Rapat & Runtunan Jadwal Jam
+// Halaman Publik Utama: Formulir Booking Ruang Rapat & Runtunan Jadwal Jam (Terpisah)
 Route::get('/', [BookingController::class, 'publicForm'])->name('booking.form');
+Route::get('/jadwal', [BookingController::class, 'publicSchedule'])->name('booking.schedule');
 Route::post('/booking', [BookingController::class, 'submitPublicBooking'])->name('booking.submit');
 
 // Redirect legacy user booking URL to public booking form

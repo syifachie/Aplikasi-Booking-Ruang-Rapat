@@ -6,21 +6,38 @@ use App\Models\Room;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 
-test('public booking form displays rooms, default divisions, and hourly schedule without login', function () {
+test('public booking form displays rooms and divisions without admin or quick-fill links in sidebar', function () {
     $this->seed(DatabaseSeeder::class);
+    $admin = User::where('role', 'admin')->firstOrFail();
 
-    $response = $this->get('/');
+    $response = $this->actingAs($admin)->get('/');
 
     $response->assertStatus(200)
         ->assertSee('Pesan Ruang Meeting')
         ->assertSee('Detail Pemesanan')
-        ->assertSee('Runtunan Jadwal Jam Ruangan')
+        ->assertSee('Runtunan Jadwal')
         ->assertSee('IT')
         ->assertSee('Keuangan')
         ->assertSee('Arsip')
         ->assertSee('Sekretariat')
         ->assertSee('Ruang Rapat Melati')
-        ->assertSee('08:00 - 09:00');
+        ->assertDontSee('Dashboard Admin')
+        ->assertDontSee('Login Admin')
+        ->assertDontSee('Isi Formulir Cepat')
+        ->assertDontSee('Jadwal Per Jam (08:00 - 17:00 WIB)');
+});
+
+test('public schedule page displays hourly schedule separately from booking form', function () {
+    $this->seed(DatabaseSeeder::class);
+
+    $response = $this->get('/jadwal');
+
+    $response->assertStatus(200)
+        ->assertSee('Runtunan Jadwal Jam Ruangan')
+        ->assertSee('08:00 - 09:00')
+        ->assertSee('Ruang Rapat Melati')
+        ->assertDontSee('Dashboard Admin')
+        ->assertDontSee('Isi Formulir Cepat');
 });
 
 test('first booking on an available predefined slot is automatically approved with screenshot popup', function () {

@@ -13,7 +13,7 @@ use Illuminate\Validation\Rule;
 
 class BookingController extends Controller
 {
-    public function publicForm(Request $request)
+    private function loadPublicScheduleData(Request $request): array
     {
         $selectedDate = $request->query('date', now()->format('Y-m-d'));
 
@@ -33,10 +33,6 @@ class BookingController extends Controller
             ->orderBy('name')
             ->get();
 
-        $divisions = Division::where('is_active', true)
-            ->orderBy('name')
-            ->get();
-
         $todaySchedules = Booking::with(['room', 'division', 'user'])
             ->where('status', 'approved')
             ->whereDate('start_time', $selectedDate)
@@ -44,17 +40,39 @@ class BookingController extends Controller
             ->orderBy('room_id')
             ->get();
 
-        $selectedRoomId = $request->query('room_id') ?? ($rooms->first()->id ?? null);
-        $timeSlots = Booking::TIME_SLOTS;
+        return [
+            'selectedDate' => $selectedDate,
+            'rooms' => $rooms,
+            'todaySchedules' => $todaySchedules,
+            'timeSlots' => Booking::TIME_SLOTS,
+        ];
+    }
 
-        return view('booking-form', compact(
-            'rooms',
-            'divisions',
-            'todaySchedules',
-            'selectedRoomId',
-            'selectedDate',
-            'timeSlots'
-        ));
+    public function publicForm(Request $request)
+    {
+        $data = $this->loadPublicScheduleData($request);
+        $divisions = Division::where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        $selectedRoomId = $request->query('room_id') ?? ($data['rooms']->first()->id ?? null);
+        $requestedSlot = $request->query('slot');
+        $preselectedSlots = ($requestedSlot && array_key_exists($requestedSlot, Booking::TIME_SLOTS))
+            ? [$requestedSlot]
+            : [];
+
+        return view('booking-form', array_merge($data, [
+            'divisions' => $divisions,
+            'selectedRoomId' => $selectedRoomId,
+            'preselectedSlots' => $preselectedSlots,
+        ]));
+    }
+
+    public function publicSchedule(Request $request)
+    {
+        $data = $this->loadPublicScheduleData($request);
+
+        return view('booking-schedule', $data);
     }
 
     public function submitPublicBooking(Request $request)
