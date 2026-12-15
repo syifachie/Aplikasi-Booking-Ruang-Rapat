@@ -14,7 +14,7 @@
                             RUANG RAPAT
                         </div>
                         <div class="text-xs text-slate-500">
-                            Portal Pemesanan Internal
+                            Panel Administrator
                         </div>
                     </div>
                 </a>
@@ -24,10 +24,10 @@
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
                 <div class="mb-6">
                     <h1 class="text-xl font-semibold text-[#00336C]">
-                        Masuk ke Akun Anda
+                        Login Administrator
                     </h1>
                     <p class="text-xs text-slate-500 mt-1">
-                        Silakan masuk untuk memantau jadwal dan mengelola pemesanan ruang rapat
+                        Masuk untuk mengelola ruangan, divisi, dan memantau pesan booking masuk
                     </p>
                 </div>
 
@@ -108,11 +108,15 @@
                     </div>
 
                     <!-- Tombol Submit -->
-                    <div class="pt-2">
+                    <div class="pt-2 space-y-2">
                         <button type="submit"
                                 class="w-full inline-flex justify-center items-center px-4 py-2.5 rounded-lg bg-[#00336C] text-white text-sm font-semibold hover:bg-[#002652] focus:outline-none focus:ring-2 focus:ring-[#0093DD]/40 transition cursor-pointer">
-                            Masuk
+                            Masuk sebagai Admin
                         </button>
+                        <a href="{{ route('booking.form') }}"
+                           class="w-full inline-flex justify-center items-center px-4 py-2 rounded-lg border border-slate-300 text-slate-600 text-xs font-medium hover:bg-slate-50 transition">
+                            ← Kembali ke Formulir Booking
+                        </a>
                     </div>
                 </form>
             </div>

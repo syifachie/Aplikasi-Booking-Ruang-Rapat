@@ -3,116 +3,94 @@
 namespace App\Http\Controllers;
 
 use App\Models\Booking;
+use App\Models\Division;
 use App\Models\Room;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class BookingController extends Controller
 {
-    private array $columnCache = [];
-
-    private function hasBookingColumn(string $column): bool
+    public function publicForm(Request $request)
     {
-        if (! array_key_exists($column, $this->columnCache)) {
-            $this->columnCache[$column] = Schema::hasColumn('bookings', $column);
-        }
-
-        return $this->columnCache[$column];
-    }
-
-    public function index(Request $request)
-    {
-        $user = $request->user();
-        $isAdmin = ($user->role ?? null) === 'admin';
-
-        $query = Booking::with(['room', 'user'])->latest();
-
-        if (! $isAdmin) {
-            $query->where('user_id', $user->id);
-        }
-
-        if ($request->filled('status')) {
-            $query->where('status', $request->string('status'));
-        }
-
-        if ($request->filled('room_id')) {
-            $query->where('room_id', $request->integer('room_id'));
-        }
-
-        if ($request->filled('date')) {
-            $selectedDate = $request->string('date');
-            $hasBookingDateCol = $this->hasBookingColumn('booking_date');
-
-            $query->where(function ($q) use ($selectedDate, $hasBookingDateCol) {
-                $q->whereDate('start_time', $selectedDate);
-                if ($hasBookingDateCol) {
-                    $q->orWhereDate('booking_date', $selectedDate);
-                }
-            });
-        }
-
-        if ($request->filled('search')) {
-            $search = $request->string('search');
-            $hasPurposeCol = $this->hasBookingColumn('purpose');
-
-            $query->where(function ($q) use ($search, $hasPurposeCol) {
-                $q->where('title', 'like', "%{$search}%");
-                if ($hasPurposeCol) {
-                    $q->orWhere('purpose', 'like', "%{$search}%");
-                }
-                $q->orWhereHas('room', fn ($rq) => $rq->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"));
-            });
-        }
-
-        $bookings = $query->paginate(10)->withQueryString();
-        $rooms = Room::orderBy('name')->get();
-
-        $pendingQuery = Booking::where('status', 'pending');
-        if (! $isAdmin) {
-            $pendingQuery->where('user_id', $user->id);
-        }
-        $pendingBookingsCount = $pendingQuery->count();
-
-        return view('bookings.index', compact('bookings', 'rooms', 'pendingBookingsCount'));
-    }
-
-    public function create(Request $request)
-    {
-        if (($request->user()->role ?? null) === 'admin') {
-            abort(403, 'Booking manual oleh admin dinonaktifkan.');
-        }
-
         $selectedDate = $request->query('date', now()->format('Y-m-d'));
+
+        try {
+            $selectedDate = Carbon::parse($selectedDate)->format('Y-m-d');
+        } catch (\Throwable) {
+            $selectedDate = now()->format('Y-m-d');
+        }
 
         $rooms = Room::where('is_active', true)
             ->with(['bookings' => function ($q) use ($selectedDate) {
-                $q->whereIn('status', ['pending', 'approved'])
+                $q->with(['division', 'user'])
+                    ->where('status', 'approved')
                     ->whereDate('start_time', $selectedDate)
                     ->orderBy('start_time');
             }])
             ->orderBy('name')
             ->get();
 
-        $selectedRoomId = $request->query('room_id') ?? ($rooms->first()->id ?? null);
+        $divisions = Division::where('is_active', true)
+            ->orderBy('name')
+            ->get();
 
-        return view('bookings.create', compact('rooms', 'selectedRoomId', 'selectedDate'));
+        $todaySchedules = Booking::with(['room', 'division', 'user'])
+            ->where('status', 'approved')
+            ->whereDate('start_time', $selectedDate)
+            ->orderBy('start_time')
+            ->orderBy('room_id')
+            ->get();
+
+        $selectedRoomId = $request->query('room_id') ?? ($rooms->first()->id ?? null);
+        $timeSlots = Booking::TIME_SLOTS;
+
+        return view('booking-form', compact(
+            'rooms',
+            'divisions',
+            'todaySchedules',
+            'selectedRoomId',
+            'selectedDate',
+            'timeSlots'
+        ));
     }
 
-    public function store(Request $request)
+    public function submitPublicBooking(Request $request)
     {
-        if (($request->user()->role ?? null) === 'admin') {
-            abort(403, 'Booking manual oleh admin dinonaktifkan.');
-        }
+        $allowedSlotStarts = array_keys(Booking::TIME_SLOTS);
 
         $validated = $request->validate([
+            'requester_name' => ['required', 'string', 'max:255'],
+            'division_id' => ['required', 'exists:divisions,id'],
             'room_id' => ['required', 'exists:rooms,id'],
             'booking_date' => ['required', 'date'],
-            'start_time' => ['required', 'date_format:H:i'],
-            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
+            'slots' => ['required', 'array', 'min:1'],
+            'slots.*' => ['required', 'string', Rule::in($allowedSlotStarts)],
             'purpose' => ['nullable', 'string', 'max:255'],
+        ], [
+            'requester_name.required' => 'Nama pemesan wajib diisi.',
+            'division_id.required' => 'Divisi wajib dipilih.',
+            'room_id.required' => 'Ruangan wajib dipilih.',
+            'booking_date.required' => 'Tanggal booking wajib dipilih.',
+            'slots.required' => 'Pilih minimal satu jam yang tersedia.',
+            'slots.min' => 'Pilih minimal satu jam yang tersedia.',
+            'slots.*.in' => 'Slot jam yang dipilih tidak valid.',
         ]);
+
+        $selectedSlots = array_values(array_unique($validated['slots']));
+        sort($selectedSlots);
+
+        // Ensure chosen predefined slots are contiguous (no gaps)
+        for ($i = 0; $i < count($selectedSlots) - 1; $i++) {
+            $expectedNext = Booking::TIME_SLOTS[$selectedSlots[$i]] ?? null;
+            if ($expectedNext !== $selectedSlots[$i + 1]) {
+                return back()
+                    ->withInput()
+                    ->withErrors(['slots' => 'Pilih rentang jam yang berurutan tanpa jeda.']);
+            }
+        }
 
         $room = Room::where('id', $validated['room_id'])
             ->where('is_active', true)
@@ -121,81 +99,148 @@ class BookingController extends Controller
         if (! $room) {
             return back()
                 ->withInput()
-                ->with('error', 'Ruangan sedang dalam pemeliharaan atau tidak aktif.');
+                ->withErrors(['room_id' => 'Ruangan sedang dalam pemeliharaan atau tidak aktif.']);
         }
 
-        $startAt = Carbon::parse($validated['booking_date'].' '.$validated['start_time']);
-        $endAt = Carbon::parse($validated['booking_date'].' '.$validated['end_time']);
+        $division = Division::where('id', $validated['division_id'])
+            ->where('is_active', true)
+            ->first();
 
-        $hasConflict = Booking::where('room_id', $room->id)
-            ->whereIn('status', ['pending', 'approved'])
-            ->where('start_time', '<', $endAt)
-            ->where('end_time', '>', $startAt)
-            ->exists();
-
-        if ($hasConflict) {
+        if (! $division) {
             return back()
                 ->withInput()
-                ->with('error', 'Jadwal bentrok dengan booking lain pada ruangan dan rentang waktu tersebut.');
+                ->withErrors(['division_id' => 'Divisi tidak ditemukan atau sedang nonaktif.']);
         }
 
-        $titleText = ! empty($validated['purpose']) ? $validated['purpose'] : 'Rapat Ruang Meeting';
+        $bookingDate = Carbon::parse($validated['booking_date'])->format('Y-m-d');
+        $startSlot = $selectedSlots[0];
+        $endSlot = Booking::TIME_SLOTS[$selectedSlots[count($selectedSlots) - 1]];
 
-        $data = [
-            'user_id' => $request->user()->id,
-            'room_id' => $room->id,
-            'title' => $titleText,
-            'start_time' => $startAt,
-            'end_time' => $endAt,
-            'status' => 'pending',
-        ];
+        $startAt = Carbon::parse($bookingDate . ' ' . $startSlot);
+        $endAt = Carbon::parse($bookingDate . ' ' . $endSlot);
 
-        if ($this->hasBookingColumn('booking_date')) {
-            $data['booking_date'] = $validated['booking_date'];
-        }
+        $requesterName = trim($validated['requester_name']);
+        $purpose = isset($validated['purpose']) ? trim($validated['purpose']) : null;
+        $titleText = ! empty($purpose) ? $purpose : 'Rapat ' . $division->name;
 
-        if ($this->hasBookingColumn('purpose')) {
-            $data['purpose'] = $validated['purpose'] ?? null;
-        }
+        // Atomic First-Come-First-Served (FCFS) evaluation
+        $result = DB::transaction(function () use (
+            $room,
+            $division,
+            $bookingDate,
+            $startAt,
+            $endAt,
+            $requesterName,
+            $purpose,
+            $titleText
+        ) {
+            // Serialize concurrent requests targeting the same room
+            Room::where('id', $room->id)->lockForUpdate()->first();
 
-        Booking::create($data);
+            $existingApproved = Booking::with(['division', 'user'])
+                ->where('room_id', $room->id)
+                ->where('status', 'approved')
+                ->where('start_time', '<', $endAt)
+                ->where('end_time', '>', $startAt)
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->first();
+
+            if ($existingApproved === null) {
+                $booking = Booking::create([
+                    'booking_code' => $this->generateBookingCode(),
+                    'user_id' => null,
+                    'room_id' => $room->id,
+                    'division_id' => $division->id,
+                    'requester_name' => $requesterName,
+                    'division_name' => $division->name,
+                    'title' => $titleText,
+                    'booking_date' => $bookingDate,
+                    'purpose' => $purpose,
+                    'start_time' => $startAt,
+                    'end_time' => $endAt,
+                    'status' => 'approved',
+                    'is_read_by_admin' => false,
+                ]);
+
+                return [
+                    'type' => 'approved',
+                    'booking_code' => $booking->booking_code,
+                    'requester_name' => $booking->requester_name,
+                    'division_name' => $booking->division_name,
+                    'room_name' => $room->name,
+                    'room_location' => $room->location ?? '-',
+                    'date_formatted' => $startAt->translatedFormat('l, d F Y'),
+                    'time_range' => $startAt->format('H:i') . ' - ' . $endAt->format('H:i') . ' WIB',
+                    'purpose' => $booking->title,
+                    'submitted_at' => $booking->created_at->format('d/m/Y H:i:s') . ' WIB',
+                ];
+            }
+
+            $holderName = $existingApproved->display_requester_name;
+            $holderDivision = $existingApproved->display_division_name;
+            $holderTime = Carbon::parse($existingApproved->start_time)->format('H:i')
+                . ' - '
+                . Carbon::parse($existingApproved->end_time)->format('H:i');
+
+            $rejectionReason = "Ditolak otomatis: Ruangan sedang dipakai oleh {$holderName} (Divisi {$holderDivision}) pada jam {$holderTime} WIB.";
+
+            Booking::create([
+                'booking_code' => $this->generateBookingCode(),
+                'user_id' => null,
+                'room_id' => $room->id,
+                'division_id' => $division->id,
+                'requester_name' => $requesterName,
+                'division_name' => $division->name,
+                'title' => $titleText,
+                'booking_date' => $bookingDate,
+                'purpose' => $purpose,
+                'start_time' => $startAt,
+                'end_time' => $endAt,
+                'status' => 'rejected',
+                'rejection_reason' => $rejectionReason,
+                'is_read_by_admin' => false,
+            ]);
+
+            return [
+                'type' => 'rejected',
+                'requester_name' => $requesterName,
+                'division_name' => $division->name,
+                'room_name' => $room->name,
+                'date_formatted' => $startAt->translatedFormat('l, d F Y'),
+                'requested_time' => $startAt->format('H:i') . ' - ' . $endAt->format('H:i') . ' WIB',
+                'holder_name' => $holderName,
+                'holder_division' => $holderDivision,
+                'holder_time' => $holderTime . ' WIB',
+                'holder_purpose' => $existingApproved->title ?? 'Rapat',
+                'message' => "Booking ditolak karena ruangan {$room->name} pada jam tersebut sudah lebih dulu dibooking dan sedang dipakai oleh {$holderName} (Divisi {$holderDivision}).",
+            ];
+        });
 
         return redirect()
-            ->route('bookings.index')
-            ->with('status', 'Pengajuan booking ruang rapat berhasil dikirim dan menunggu persetujuan.');
+            ->route('booking.form', ['date' => $bookingDate, 'room_id' => $room->id])
+            ->with('booking_result', $result);
+    }
+
+    private function generateBookingCode(): string
+    {
+        do {
+            $code = 'BK-' . strtoupper(Str::random(6));
+        } while (Booking::where('booking_code', $code)->exists());
+
+        return $code;
     }
 
     public function show(Request $request, Booking $booking)
     {
-        $user = $request->user();
-        $isAdmin = ($user->role ?? null) === 'admin';
-
-        if (! $isAdmin && $booking->user_id !== $user->id) {
-            abort(403);
+        if (! $booking->is_read_by_admin) {
+            $booking->update(['is_read_by_admin' => true]);
         }
 
-        $booking->load(['room', 'user']);
+        $booking->load(['room', 'division', 'user']);
+        $isAdmin = ($request->user()->role ?? null) === 'admin';
 
         return view('bookings.show', compact('booking', 'isAdmin'));
-    }
-
-    public function cancel(Request $request, Booking $booking)
-    {
-        if ($booking->user_id !== $request->user()->id && ($request->user()->role ?? null) !== 'admin') {
-            abort(403);
-        }
-
-        if (! in_array($booking->status, ['pending', 'approved'], true)) {
-            return redirect()
-                ->route('bookings.index')
-                ->with('error', 'Booking ini tidak dapat dibatalkan.');
-        }
-
-        $booking->update(['status' => 'cancelled']);
-
-        return redirect()
-            ->route('bookings.index')
-            ->with('status', 'Booking berhasil dibatalkan.');
     }
 
     public function updateStatus(Request $request, Booking $booking)
@@ -205,63 +250,69 @@ class BookingController extends Controller
         }
 
         $validated = $request->validate([
-            'status' => ['required', 'in:pending,approved,rejected,cancelled'],
+            'status' => ['required', 'in:approved,rejected,cancelled'],
             'rejection_reason' => ['nullable', 'string', 'max:255'],
             'admin_note' => ['nullable', 'string', 'max:255'],
         ]);
 
         if ($validated['status'] === 'approved') {
-            $hasConflict = Booking::where('room_id', $booking->room_id)
+            $hasConflict = Booking::with(['division', 'user'])
+                ->where('room_id', $booking->room_id)
                 ->where('id', '!=', $booking->id)
                 ->where('status', 'approved')
                 ->where('start_time', '<', $booking->end_time)
                 ->where('end_time', '>', $booking->start_time)
-                ->exists();
+                ->first();
 
             if ($hasConflict) {
-                return back()->with('error', 'Tidak dapat menyetujui karena sudah ada booking lain yang disetujui di jam yang sama.');
+                return back()->with(
+                    'error',
+                    "Tidak dapat menyetujui karena jam tersebut sudah dipakai oleh {$hasConflict->display_requester_name} (Divisi {$hasConflict->display_division_name})."
+                );
             }
         }
-
-        $payload = [
-            'status' => $validated['status'],
-        ];
 
         $noteText = trim((string) ($validated['admin_note'] ?? ''));
 
-        if ($this->hasBookingColumn('rejection_reason')) {
-            $payload['rejection_reason'] = $validated['status'] === 'rejected'
+        $payload = [
+            'status' => $validated['status'],
+            'is_read_by_admin' => true,
+            'rejection_reason' => $validated['status'] === 'rejected'
                 ? (trim((string) ($validated['rejection_reason'] ?? '')) ?: 'Ditolak oleh admin.')
-                : null;
-        }
-
-        if ($this->hasBookingColumn('admin_note')) {
-            $payload['admin_note'] = $validated['status'] === 'approved'
+                : null,
+            'admin_note' => $validated['status'] === 'approved'
                 ? ($noteText !== '' ? $noteText : null)
-                : null;
-        } elseif ($this->hasBookingColumn('notes')) {
-            if ($validated['status'] === 'approved' && $noteText !== '') {
-                $payload['notes'] = $noteText;
-            } elseif ($validated['status'] !== 'approved') {
-                $payload['notes'] = null;
-            }
-        }
+                : null,
+        ];
 
         $booking->update($payload);
 
         $statusLabel = match ($validated['status']) {
             'approved' => 'disetujui',
             'rejected' => 'ditolak',
-            'cancelled' => 'dibatalkan',
-            default => 'ditandai menunggu',
+            'cancelled' => 'dibatalkan (slot jam kini tersedia kembali)',
         };
 
-        return back()->with('status', "Booking berhasil {$statusLabel}.");
+        return back()->with('status', "Status booking berhasil {$statusLabel}.");
+    }
+
+    public function markAsRead(Booking $booking)
+    {
+        $booking->update(['is_read_by_admin' => true]);
+
+        return back()->with('status', 'Pesan booking ditandai sudah dibaca.');
+    }
+
+    public function markAllRead()
+    {
+        Booking::where('is_read_by_admin', false)->update(['is_read_by_admin' => true]);
+
+        return back()->with('status', 'Semua pesan booking masuk ditandai sudah dibaca.');
     }
 
     public function history(Request $request)
     {
-        $query = Booking::with(['room', 'user'])->latest();
+        $query = Booking::with(['room', 'division', 'user'])->latest();
 
         if ($request->filled('status')) {
             $query->where('status', $request->string('status'));
@@ -271,58 +322,37 @@ class BookingController extends Controller
             $query->where('room_id', $request->integer('room_id'));
         }
 
-        if ($request->filled('date')) {
-            $selectedDate = $request->string('date');
-            $hasBookingDateCol = $this->hasBookingColumn('booking_date');
+        if ($request->filled('division_id')) {
+            $query->where('division_id', $request->integer('division_id'));
+        }
 
-            $query->where(function ($q) use ($selectedDate, $hasBookingDateCol) {
-                $q->whereDate('start_time', $selectedDate);
-                if ($hasBookingDateCol) {
-                    $q->orWhereDate('booking_date', $selectedDate);
-                }
+        if ($request->filled('date')) {
+            $selectedDate = (string) $request->string('date');
+            $query->where(function ($q) use ($selectedDate) {
+                $q->whereDate('start_time', $selectedDate)
+                    ->orWhereDate('booking_date', $selectedDate);
             });
         }
 
         if ($request->filled('search')) {
-            $search = $request->string('search');
-            $hasPurposeCol = $this->hasBookingColumn('purpose');
-            $hasRejectionReasonCol = $this->hasBookingColumn('rejection_reason');
-            $hasAdminNoteCol = $this->hasBookingColumn('admin_note');
-            $hasNotesCol = $this->hasBookingColumn('notes');
-
-            $query->where(function ($q) use (
-                $search,
-                $hasPurposeCol,
-                $hasRejectionReasonCol,
-                $hasAdminNoteCol,
-                $hasNotesCol
-            ) {
-                $q->where('title', 'like', "%{$search}%");
-
-                if ($hasPurposeCol) {
-                    $q->orWhere('purpose', 'like', "%{$search}%");
-                }
-
-                if ($hasRejectionReasonCol) {
-                    $q->orWhere('rejection_reason', 'like', "%{$search}%");
-                }
-
-                if ($hasAdminNoteCol) {
-                    $q->orWhere('admin_note', 'like', "%{$search}%");
-                }
-
-                if ($hasNotesCol) {
-                    $q->orWhere('notes', 'like', "%{$search}%");
-                }
-
-                $q->orWhereHas('room', fn ($rq) => $rq->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"));
+            $search = trim((string) $request->string('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('booking_code', 'like', "%{$search}%")
+                    ->orWhere('requester_name', 'like', "%{$search}%")
+                    ->orWhere('division_name', 'like', "%{$search}%")
+                    ->orWhere('title', 'like', "%{$search}%")
+                    ->orWhere('purpose', 'like', "%{$search}%")
+                    ->orWhere('rejection_reason', 'like', "%{$search}%")
+                    ->orWhereHas('room', fn ($rq) => $rq->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('division', fn ($dq) => $dq->where('name', 'like', "%{$search}%"));
             });
         }
 
         $bookings = $query->paginate(15)->withQueryString();
         $rooms = Room::orderBy('name')->get();
+        $divisions = Division::orderBy('name')->get();
+        $unreadCount = Booking::where('is_read_by_admin', false)->count();
 
-        return view('bookings.history', compact('bookings', 'rooms'));
+        return view('bookings.history', compact('bookings', 'rooms', 'divisions', 'unreadCount'));
     }
 }

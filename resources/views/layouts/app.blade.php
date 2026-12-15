@@ -5,12 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>{{ config('app.name', 'Meeting Room Booking') }}</title>
+    <title>{{ config('app.name', 'Admin Panel - Booking Ruang Rapat') }}</title>
 
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=plus-jakarta-sans:400,500,600,700&display=swap" rel="stylesheet" />
 
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @else
+        <script src="https://cdn.tailwindcss.com"></script>
+    @endif
 
     <style>
         *, *::before, *::after { box-sizing: border-box; }
@@ -159,19 +163,12 @@
 <body>
     @php
         $currentUser = Auth::user();
-        $isAdmin = $currentUser && ($currentUser->role === 'admin');
-        $pendingQuery = \App\Models\Booking::with(['user', 'room'])
-            ->where('status', 'pending');
+        $unreadQuery = \App\Models\Booking::with(['room', 'division', 'user'])
+            ->where('is_read_by_admin', false);
 
-        if (! $isAdmin && $currentUser) {
-            $pendingQuery->where('user_id', $currentUser->id);
-        }
-
-        $notifCount = (clone $pendingQuery)->count();
-        $pendingNotifications = (clone $pendingQuery)->latest()->take(5)->get();
-        $searchUrl = ($isAdmin && Route::has('admin.bookings.history'))
-            ? route('admin.bookings.history')
-            : (Route::has('bookings.index') ? route('bookings.index') : route('dashboard'));
+        $notifCount = (clone $unreadQuery)->count();
+        $incomingNotifications = (clone $unreadQuery)->latest()->take(6)->get();
+        $searchUrl = route('admin.bookings.history');
     @endphp
 
     <div class="mrb-shell">
@@ -186,7 +183,7 @@
                     <div>
                         <div style="color:#fff;font-weight:700;font-size:14px;line-height:1.25;">Meeting Room<br>Booking</div>
                         <span style="display:inline-block;margin-top:4px;padding:2px 8px;font-size:10px;font-weight:600;border-radius:6px;background:rgba(255,255,255,0.14);color:#FFFFFF;">
-                            {{ $isAdmin ? 'Admin Panel' : 'User Panel' }}
+                            Admin Panel
                         </span>
                     </div>
                 </div>
@@ -202,53 +199,50 @@
                         </span>
                     </a>
 
-                    @if (! $isAdmin && Route::has('bookings.create'))
-                        <a href="{{ route('bookings.create') }}"
-                           class="mrb-nav-link {{ request()->routeIs('bookings.create') ? 'is-active' : '' }}">
-                            <span class="mrb-nav-link-left">
-                                <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-                                </svg>
-                                <span>Pesan Ruangan</span>
+                    <a href="{{ route('admin.bookings.history') }}"
+                       class="mrb-nav-link {{ request()->routeIs('admin.bookings.history') || request()->routeIs('bookings.show') ? 'is-active' : '' }}">
+                        <span class="mrb-nav-link-left">
+                            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />
+                            </svg>
+                            <span>Pesan &amp; Riwayat</span>
+                        </span>
+                        @if ($notifCount > 0)
+                            <span style="padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:700;background:{{ request()->routeIs('admin.bookings.history') ? '#0F3D6E' : '#FFFFFF' }};color:{{ request()->routeIs('admin.bookings.history') ? '#FFFFFF' : '#0F3D6E' }};">
+                                {{ $notifCount }}
                             </span>
-                        </a>
-                    @endif
+                        @endif
+                    </a>
 
-                    @if (! $isAdmin && Route::has('bookings.index'))
-                        <a href="{{ route('bookings.index') }}"
-                           class="mrb-nav-link {{ request()->routeIs('bookings.index') ? 'is-active' : '' }}">
-                            <span class="mrb-nav-link-left">
-                                <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" />
-                                </svg>
-                                <span>Booking Saya</span>
-                            </span>
-                        </a>
-                    @endif
+                    <a href="{{ route('rooms.index') }}"
+                       class="mrb-nav-link {{ request()->routeIs('rooms.*') ? 'is-active' : '' }}">
+                        <span class="mrb-nav-link-left">
+                            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15" />
+                            </svg>
+                            <span>Manajemen Ruangan</span>
+                        </span>
+                    </a>
 
-                    @if ($isAdmin && Route::has('rooms.index'))
-                        <a href="{{ route('rooms.index') }}"
-                           class="mrb-nav-link {{ request()->routeIs('rooms.*') ? 'is-active' : '' }}">
-                            <span class="mrb-nav-link-left">
-                                <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15" />
-                                </svg>
-                                <span>Manajemen Ruangan</span>
-                            </span>
-                        </a>
-                    @endif
+                    <a href="{{ route('divisions.index') }}"
+                       class="mrb-nav-link {{ request()->routeIs('divisions.*') ? 'is-active' : '' }}">
+                        <span class="mrb-nav-link-left">
+                            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z" />
+                            </svg>
+                            <span>Manajemen Divisi</span>
+                        </span>
+                    </a>
 
-                    @if ($isAdmin && Route::has('admin.bookings.history'))
-                        <a href="{{ route('admin.bookings.history') }}"
-                           class="mrb-nav-link {{ request()->routeIs('admin.bookings.history') ? 'is-active' : '' }}">
-                            <span class="mrb-nav-link-left">
-                                <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                                <span>Riwayat & Laporan</span>
-                            </span>
-                        </a>
-                    @endif
+                    <a href="{{ route('booking.form') }}"
+                       class="mrb-nav-link">
+                        <span class="mrb-nav-link-left">
+                            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
+                            </svg>
+                            <span>Formulir Booking</span>
+                        </span>
+                    </a>
 
                     <a href="{{ route('profile.edit') }}"
                        class="mrb-nav-link {{ request()->routeIs('profile.*') ? 'is-active' : '' }}">
@@ -266,10 +260,10 @@
             <div class="mrb-sidebar-footer">
                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
                     <div style="width:36px;height:36px;border-radius:999px;background:#FFFFFF;color:#0F3D6E;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0;text-transform:uppercase;">
-                        {{ substr($currentUser->name ?? 'US', 0, 2) }}
+                        {{ substr($currentUser->name ?? 'AD', 0, 2) }}
                     </div>
                     <div style="min-width:0;">
-                        <div style="font-size:13px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ $currentUser->name ?? 'Pengguna' }}</div>
+                        <div style="font-size:13px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ $currentUser->name ?? 'Administrator' }}</div>
                         <div style="font-size:11px;color:#CBD5E1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ $currentUser->email ?? '' }}</div>
                     </div>
                 </div>
@@ -299,7 +293,7 @@
                             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
                         </svg>
                         <input type="text" name="search" value="{{ request('search') }}"
-                               placeholder="Cari ruangan atau pemesanan..."
+                               placeholder="Cari nama pemesan, divisi, ruangan, atau kode..."
                                style="width:100%;padding:8px 16px 8px 38px;border-radius:999px;border:1px solid #E2E8F0;background:#F8FAFC;font-size:13px;color:#0F172A;outline:none;">
                     </form>
                 </div>
@@ -311,54 +305,63 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />
                             </svg>
                             @if ($notifCount > 0)
-                                <span style="position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#0F3D6E;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;">
+                                <span style="position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#DC2626;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;">
                                     {{ $notifCount }}
                                 </span>
                             @endif
                         </button>
 
                         <div id="mrbNotifDropdown"
-                             style="display:none;position:absolute;right:0;margin-top:8px;width:320px;background:#fff;border-radius:16px;box-shadow:0 12px 30px rgba(15,23,42,0.14);border:1px solid #E2E8F0;padding:12px 0;z-index:50;">
+                             style="display:none;position:absolute;right:0;margin-top:8px;width:340px;background:#fff;border-radius:16px;box-shadow:0 12px 30px rgba(15,23,42,0.14);border:1px solid #E2E8F0;padding:12px 0;z-index:50;">
                             <div style="padding:0 16px 8px;border-bottom:1px solid #F1F5F9;display:flex;align-items:center;justify-content:space-between;">
-                                <span style="font-size:12px;font-weight:700;color:#0F172A;">Notifikasi Pemesanan</span>
+                                <span style="font-size:12px;font-weight:700;color:#0F172A;">Pesan Booking Masuk</span>
                                 <span style="font-size:11px;color:#0F3D6E;font-weight:600;">
-                                    {{ $notifCount }} Menunggu
+                                    {{ $notifCount }} Belum Dibaca
                                 </span>
                             </div>
-                            <div style="max-height:250px;overflow-y:auto;">
-                                @forelse ($pendingNotifications as $notif)
+                            <div style="max-height:260px;overflow-y:auto;">
+                                @forelse ($incomingNotifications as $notif)
                                     @php
-                                        $rawTime = $notif->start_time ?? ($notif->booking_date ?? $notif->created_at);
-                                        $formattedTime = $rawTime ? \Carbon\Carbon::parse($rawTime)->format('d M Y, H:i') : '-';
+                                        $formattedTime = $notif->start_time
+                                            ? \Carbon\Carbon::parse($notif->start_time)->format('d M Y, H:i')
+                                            : '-';
+                                        $stText = $notif->status === 'approved' ? 'Diterima Sistem' : ($notif->status === 'rejected' ? 'Ditolak Sistem' : ucfirst($notif->status));
                                     @endphp
-                                    <div style="display:block;padding:10px 16px;border-bottom:1px solid #F8FAFC;">
-                                        <div style="font-size:12px;font-weight:600;color:#0F172A;">
-                                            {{ $notif->user->name ?? 'Pegawai' }} • {{ $notif->room->name ?? 'Ruangan' }}
+                                    <a href="{{ route('bookings.show', $notif) }}" style="display:block;padding:10px 16px;border-bottom:1px solid #F8FAFC;text-decoration:none;">
+                                        <div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">
+                                            <span style="font-size:12px;font-weight:700;color:#0F172A;">
+                                                {{ $notif->display_requester_name }} ({{ $notif->display_division_name }})
+                                            </span>
+                                            <span style="font-size:10px;font-weight:700;color:{{ $notif->status === 'approved' ? '#047857' : '#BE123C' }};">
+                                                {{ $stText }}
+                                            </span>
                                         </div>
-                                        <div style="font-size:11px;color:#475569;">{{ $notif->title ?? ($notif->purpose ?? 'Pengajuan ruang rapat') }}</div>
+                                        <div style="font-size:11px;color:#475569;margin-top:2px;">
+                                            {{ $notif->room->name ?? 'Ruangan' }} • {{ $notif->title ?? 'Rapat' }}
+                                        </div>
                                         <div style="font-size:10px;color:#0F3D6E;font-weight:600;margin-top:2px;">
-                                            {{ $formattedTime }} • Menunggu Persetujuan
+                                            {{ $formattedTime }}
                                         </div>
-                                    </div>
+                                    </a>
                                 @empty
                                     <div style="padding:24px 16px;text-align:center;font-size:12px;color:#64748B;">
-                                        Tidak ada notifikasi baru saat ini.
+                                        Semua pesan booking sudah dibaca.
                                     </div>
                                 @endforelse
                             </div>
-                            @if (! $isAdmin && Route::has('bookings.index'))
-                                <div style="padding:8px 16px 2px;border-top:1px solid #F1F5F9;text-align:center;">
-                                    <a href="{{ route('bookings.index', ['status' => 'pending']) }}" style="font-size:12px;font-weight:600;color:#0F3D6E;text-decoration:none;">
-                                        Lihat Booking Saya →
-                                    </a>
-                                </div>
-                            @elseif ($isAdmin && Route::has('admin.bookings.history'))
-                                <div style="padding:8px 16px 2px;border-top:1px solid #F1F5F9;text-align:center;">
-                                    <a href="{{ route('admin.bookings.history') }}" style="font-size:12px;font-weight:600;color:#0F3D6E;text-decoration:none;">
-                                        Lihat Semua Riwayat →
-                                    </a>
-                                </div>
-                            @endif
+                            <div style="padding:8px 16px 2px;border-top:1px solid #F1F5F9;display:flex;align-items:center;justify-content:space-between;">
+                                <a href="{{ route('admin.bookings.history') }}" style="font-size:12px;font-weight:600;color:#0F3D6E;text-decoration:none;">
+                                    Lihat Semua →
+                                </a>
+                                @if ($notifCount > 0)
+                                    <form method="POST" action="{{ route('admin.bookings.mark-read') }}" style="margin:0;">
+                                        @csrf
+                                        <button type="submit" style="background:none;border:none;font-size:11px;font-weight:600;color:#475569;cursor:pointer;padding:0;">
+                                            Tandai Dibaca
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
                         </div>
                     </div>
 
@@ -370,13 +373,13 @@
 
             <main class="mrb-content">
                 @if (session('status'))
-                    <div style="margin-bottom:20px;border-radius:12px;background:#F1F5F9;border:1px solid #CBD5E1;padding:12px 16px;font-size:13px;color:#0F3D6E;font-weight:500;">
+                    <div style="margin-bottom:20px;border-radius:12px;background:#EEF4FA;border:1px solid #CBD5E1;padding:12px 16px;font-size:13px;color:#0F3D6E;font-weight:600;">
                         {{ session('status') }}
                     </div>
                 @endif
 
                 @if (session('error'))
-                    <div style="margin-bottom:20px;border-radius:12px;background:#F1F5F9;border:1px solid #CBD5E1;padding:12px 16px;font-size:13px;color:#0F172A;">
+                    <div style="margin-bottom:20px;border-radius:12px;background:#FFF1F2;border:1px solid #FECDD3;padding:12px 16px;font-size:13px;color:#9F1239;font-weight:600;">
                         {{ session('error') }}
                     </div>
                 @endif

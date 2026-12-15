@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Division;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -11,9 +12,9 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // 1. Akun Admin
+        // 1. Akun Administrator
         User::updateOrCreate(
-            ['email' => 'admin@example.com'],   
+            ['email' => 'admin@example.com'],
             [
                 'name' => 'Admin Ruangan',
                 'password' => Hash::make('password123'),
@@ -21,15 +22,20 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        // 2. Akun User Biasa
-        User::updateOrCreate(
-            ['email' => 'user@example.com'],
-            [
-                'name' => 'Budi Santoso',
-                'password' => Hash::make('password123'),
-                'role' => 'user',
-            ]
-        );
+        // 2. Divisi Default
+        $divisions = [
+            ['name' => 'IT', 'description' => 'Divisi Teknologi Informasi', 'is_active' => true],
+            ['name' => 'Keuangan', 'description' => 'Divisi Keuangan dan Akuntansi', 'is_active' => true],
+            ['name' => 'Arsip', 'description' => 'Divisi Kearsipan dan Dokumentasi', 'is_active' => true],
+            ['name' => 'Sekretariat', 'description' => 'Divisi Sekretariat dan Tata Usaha', 'is_active' => true],
+        ];
+
+        foreach ($divisions as $division) {
+            Division::updateOrCreate(
+                ['name' => $division['name']],
+                $division
+            );
+        }
 
         // 3. Contoh Ruang Rapat
         $rooms = [
@@ -52,7 +58,7 @@ class DatabaseSeeder extends Seeder
                 'capacity' => 30,
                 'location' => 'Lantai 3 - Utama',
                 'facilities' => 'Dual Proyektor, Mic Wireless, Podium, AC',
-                'is_active' => false,
+                'is_active' => true,
             ],
         ];
 
