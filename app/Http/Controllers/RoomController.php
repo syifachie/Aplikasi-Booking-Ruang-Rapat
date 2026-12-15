@@ -74,6 +74,22 @@ class RoomController extends Controller
 
     public function update(Request $request, Room $room)
     {
+        if ($request->boolean('toggle_active')) {
+            $nextActive = $request->boolean('is_active', false);
+
+            $room->update([
+                'is_active' => $nextActive,
+            ]);
+
+            $statusMessage = $nextActive
+                ? "Ruangan \"{$room->name}\" berhasil diaktifkan kembali."
+                : "Ruangan \"{$room->name}\" ditandai maintenance / nonaktif sementara.";
+
+            return redirect()
+                ->route('rooms.index')
+                ->with('status', $statusMessage);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'location' => ['required', 'string', 'max:255'],

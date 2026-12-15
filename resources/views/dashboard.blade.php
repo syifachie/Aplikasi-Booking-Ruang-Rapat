@@ -75,6 +75,23 @@
             color: var(--brand-navy);
         }
 
+        .dash-btn-primary {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 9px 16px;
+            border-radius: 10px;
+            background: var(--brand-navy);
+            color: #FFFFFF;
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .dash-btn-primary:hover {
+            background: var(--brand-navy-dark);
+        }
+
         .stat-grid-4 {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -207,17 +224,31 @@
         .rooms-grid-3 {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 14px;
+            gap: 16px;
         }
 
         .room-item-card {
             border: 1px solid var(--border-subtle);
             border-radius: 12px;
-            padding: 16px;
+            overflow: hidden;
             background: var(--surface-card);
             display: flex;
             flex-direction: column;
             justify-content: space-between;
+        }
+
+        .room-photo-box {
+            position: relative;
+            height: 150px;
+            background: var(--brand-navy-soft);
+            overflow: hidden;
+        }
+
+        .room-photo-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
         }
 
         .room-badge-active {
@@ -237,6 +268,26 @@
             font-weight: 600;
             background: var(--surface-muted);
             color: var(--text-secondary);
+        }
+
+        .room-btn-outline {
+            margin-top: 12px;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            padding: 8px 12px;
+            border-radius: 9px;
+            border: 1px solid var(--brand-navy);
+            color: var(--brand-navy);
+            background: var(--surface-card);
+            font-size: 12px;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .room-btn-outline:hover {
+            background: var(--brand-navy);
+            color: #FFFFFF;
         }
 
         @media (max-width: 1100px) {
@@ -275,6 +326,13 @@
                         </a>
                     @endif
                 </form>
+
+                @if (! $isAdmin && Route::has('bookings.create'))
+                    <a href="{{ route('bookings.create', ['date' => $currentDate]) }}" class="dash-btn-primary">
+                        <span>+</span>
+                        <span>Pesan Ruangan</span>
+                    </a>
+                @endif
             </div>
         </div>
 
@@ -399,7 +457,9 @@
             <div class="dash-box col-4">
                 <div class="dash-box-head">
                     <h2 class="dash-box-title">Jadwal Meeting Hari Ini</h2>
-                    @if ($isAdmin && Route::has('admin.bookings.history'))
+                    @if (! $isAdmin && Route::has('bookings.index'))
+                        <a href="{{ route('bookings.index') }}" class="dash-link">Booking Saya →</a>
+                    @elseif ($isAdmin && Route::has('admin.bookings.history'))
                         <a href="{{ route('admin.bookings.history') }}" class="dash-link">Lihat Riwayat →</a>
                     @endif
                 </div>
@@ -468,37 +528,80 @@
         @if (!empty($rooms))
             <div class="dash-box">
                 <h2 class="dash-box-title" style="margin-bottom:14px;">
-                    Ketersediaan Ruang Rapat ({{ \Carbon\Carbon::parse($currentDate)->format('d/m/Y') }})
+                    Ruang Meeting Tersedia ({{ \Carbon\Carbon::parse($currentDate)->format('d/m/Y') }})
                 </h2>
                 <div class="rooms-grid-3">
                     @forelse ($rooms as $room)
+                        @php
+                            $rawPhotos = $room->photos ?? [];
+                            if (is_string($rawPhotos)) {
+                                $decoded = json_decode($rawPhotos, true);
+                                $rawPhotos = is_array($decoded) ? $decoded : ($rawPhotos ? [$rawPhotos] : []);
+                            }
+                            if (empty($rawPhotos) && !empty($room->photo)) {
+                                $rawPhotos = [$room->photo];
+                            }
+                            $photoUrls = collect($rawPhotos)->filter()->map(function ($p) {
+                                return \Illuminate\Support\Str::startsWith($p, ['http://', 'https://'])
+                                    ? $p
+                                    : asset('storage/' . ltrim($p, '/'));
+                            })->values();
+                        @endphp
+
                         <div class="room-item-card">
                             <div>
-                                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
-                                    <div>
-                                        <div style="font-size:14px;font-weight:700;color:#0F172A;">{{ $room->name }}</div>
-                                        <div style="font-size:12px;color:#64748B;">{{ $room->location ?? 'Lokasi belum diatur' }}</div>
-                                    </div>
-                                    <span class="{{ $room->is_active ? 'room-badge-active' : 'room-badge-inactive' }}">
-                                        {{ $room->is_active ? 'Aktif' : 'Nonaktif' }}
-                                    </span>
-                                </div>
-                                <div style="font-size:12px;color:#475569;margin-top:10px;">
-                                    Kapasitas: <strong style="color:#0F172A;">{{ $room->capacity }} Orang</strong> • {{ $room->facilities ?? '-' }}
-                                </div>
-                                <div style="margin-top:10px;display:flex;flex-direction:column;gap:4px;">
-                                    @forelse ($room->bookings as $bItem)
-                                        <div style="font-size:11px;background:#EEF4FA;border-radius:8px;padding:6px 10px;display:flex;align-items:center;justify-content:space-between;">
-                                            <span style="font-weight:600;color:#0F3D6E;">
-                                                {{ \Carbon\Carbon::parse($bItem->start_time)->format('H:i') }} - {{ \Carbon\Carbon::parse($bItem->end_time)->format('H:i') }}
+                                <div class="room-photo-box">
+                                    @if ($photoUrls->isNotEmpty())
+                                        <img src="{{ $photoUrls->first() }}" alt="{{ $room->name }}">
+                                        @if ($photoUrls->count() > 1)
+                                            <span style="position:absolute;bottom:8px;right:8px;padding:2px 8px;border-radius:999px;background:rgba(15,61,110,0.85);color:#FFFFFF;font-size:10.5px;font-weight:600;">
+                                                +{{ $photoUrls->count() - 1 }} foto lain
                                             </span>
-                                            <span style="color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;">{{ $bItem->title ?? ($bItem->purpose ?? 'Rapat') }}</span>
+                                        @endif
+                                    @else
+                                        <div style="height:100%;display:flex;align-items:center;justify-content:center;color:#64748B;font-size:12px;">
+                                            Belum ada foto ruangan
                                         </div>
-                                    @empty
-                                        <div style="font-size:11px;color:#64748B;">Belum ada jadwal terpakai.</div>
-                                    @endforelse
+                                    @endif
+                                </div>
+
+                                <div style="padding:14px 16px;">
+                                    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+                                        <div>
+                                            <div style="font-size:14px;font-weight:700;color:#0F172A;">{{ $room->name }}</div>
+                                            <div style="font-size:12px;color:#64748B;">{{ $room->location ?? 'Lokasi belum diatur' }}</div>
+                                        </div>
+                                        <span class="{{ $room->is_active ? 'room-badge-active' : 'room-badge-inactive' }}">
+                                            {{ $room->is_active ? 'Aktif' : 'Nonaktif' }}
+                                        </span>
+                                    </div>
+
+                                    <div style="font-size:12px;color:#475569;margin-top:10px;">
+                                        Kapasitas: <strong style="color:#0F172A;">{{ $room->capacity }} Orang</strong> • {{ $room->facilities ?? '-' }}
+                                    </div>
+
+                                    <div style="margin-top:10px;display:flex;flex-direction:column;gap:4px;">
+                                        @forelse ($room->bookings as $bItem)
+                                            <div style="font-size:11px;background:#EEF4FA;border-radius:8px;padding:6px 10px;display:flex;align-items:center;justify-content:space-between;">
+                                                <span style="font-weight:600;color:#0F3D6E;">
+                                                    {{ \Carbon\Carbon::parse($bItem->start_time)->format('H:i') }} - {{ \Carbon\Carbon::parse($bItem->end_time)->format('H:i') }}
+                                                </span>
+                                                <span style="color:#334155;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;">{{ $bItem->title ?? ($bItem->purpose ?? 'Rapat') }}</span>
+                                            </div>
+                                        @empty
+                                            <div style="font-size:11px;color:#64748B;">Belum ada jadwal terpakai.</div>
+                                        @endforelse
+                                    </div>
                                 </div>
                             </div>
+
+                            @if (! $isAdmin && $room->is_active && Route::has('bookings.create'))
+                                <div style="padding:0 16px 16px;">
+                                    <a href="{{ route('bookings.create', ['room_id' => $room->id, 'date' => $currentDate]) }}" class="room-btn-outline" style="width:100%;margin-top:0;">
+                                        Pesan Ruang Ini
+                                    </a>
+                                </div>
+                            @endif
                         </div>
                     @empty
                         <p style="grid-column:1/-1;font-size:12px;color:#64748B;text-align:center;padding:16px 0;">Belum ada ruang rapat.</p>

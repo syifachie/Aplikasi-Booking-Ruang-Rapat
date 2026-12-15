@@ -14,6 +14,7 @@ class Booking extends Model
         'end_time',
         'status',
         'notes',
+        'rejection_reason',
     ];
 
     protected function casts(): array

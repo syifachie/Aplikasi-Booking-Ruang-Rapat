@@ -17,6 +17,7 @@ Route::get('/', function () {
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', function (Request $request) {
         $selectedDate = $request->query('date', now()->format('Y-m-d'));
+        $isAdmin = ($request->user()->role ?? null) === 'admin';
 
         $totalRoomsCount = Room::count();
         $todayBookingsCount = Booking::whereIn('status', ['pending', 'approved'])
@@ -50,6 +51,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->take(4)
             ->get();
 
+        $rooms = Room::when(! $isAdmin, fn ($q) => $q->where('is_active', true))
+            ->with(['bookings' => function ($q) use ($selectedDate) {
+                $q->whereIn('status', ['approved', 'pending'])
+                    ->whereDate('start_time', $selectedDate)
+                    ->orderBy('start_time');
+            }])
+            ->orderBy('name')
+            ->get();
+
         $totalAllBookings = Booking::count();
         $rejectedOrCancelledCount = Booking::whereIn('status', ['rejected', 'cancelled'])->count();
         $utilizationRate = $totalAllBookings > 0
@@ -67,10 +77,45 @@ Route::middleware(['auth', 'verified'])->group(function () {
             'recommendedRoom',
             'todaySchedules',
             'recentBookings',
+            'rooms',
             'utilizationRate',
             'rejectedOrCancelledCount'
         ));
     })->name('dashboard');
+
+    Route::get('/bookings', function (Request $request) {
+        if (($request->user()->role ?? null) === 'admin') {
+            return redirect()->route('admin.bookings.history');
+        }
+
+        return app(BookingController::class)->index($request);
+    })->name('bookings.index');
+
+    Route::get('/bookings/create', function (Request $request) {
+        if (($request->user()->role ?? null) === 'admin') {
+            abort(403, 'Booking manual oleh admin dinonaktifkan.');
+        }
+
+        return app(BookingController::class)->create($request);
+    })->name('bookings.create');
+
+    Route::post('/bookings', function (Request $request) {
+        if (($request->user()->role ?? null) === 'admin') {
+            abort(403, 'Booking manual oleh admin dinonaktifkan.');
+        }
+
+        return app(BookingController::class)->store($request);
+    })->name('bookings.store');
+
+    Route::get('/bookings/{booking}', [BookingController::class, 'show'])->name('bookings.show');
+
+    Route::patch('/bookings/{booking}/cancel', function (Request $request, Booking $booking) {
+        if (($request->user()->role ?? null) === 'admin') {
+            abort(403);
+        }
+
+        return app(BookingController::class)->cancel($request, $booking);
+    })->name('bookings.cancel');
 });
 
 Route::middleware(['auth', 'verified', 'admin'])
@@ -78,6 +123,7 @@ Route::middleware(['auth', 'verified', 'admin'])
     ->group(function () {
         Route::resource('rooms', RoomController::class);
         Route::get('/bookings/history', [BookingController::class, 'history'])->name('admin.bookings.history');
+        Route::patch('/bookings/{booking}/status', [BookingController::class, 'updateStatus'])->name('bookings.status');
     });
 
 Route::middleware('auth')->group(function () {
