@@ -9,6 +9,7 @@ class Room extends Model
 {
     protected $fillable = [
         'photo',
+        'photos',
         'name',
         'capacity',
         'location',
@@ -20,6 +21,7 @@ class Room extends Model
     {
         return [
             'is_active' => 'boolean',
+            'photos' => 'array',
         ];
     }
 

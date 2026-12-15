@@ -1,21 +1,12 @@
 <?php
 
 use App\Http\Controllers\BookingController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoomController;
 use App\Models\Booking;
 use App\Models\Room;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-
-Route::middleware(['auth', 'admin'])
-    ->prefix('admin')
-    ->group(function () {
-        Route::resource('rooms', RoomController::class);
-});
-
-Route::get('/', function () {
-    return view('welcome');
-});
 
 Route::get('/', function () {
     return auth()->check()
@@ -27,36 +18,67 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', function (Request $request) {
         $selectedDate = $request->query('date', now()->format('Y-m-d'));
 
-        $rooms = Room::with(['bookings' => function ($q) use ($selectedDate) {
-            $q->whereIn('status', ['pending', 'approved'])
-              ->whereDate('start_time', $selectedDate)
-              ->orderBy('start_time');
-        }])->orderBy('name')->get();
-
-        $activeRoomsCount = Room::where('is_active', true)->count();
+        $totalRoomsCount = Room::count();
         $todayBookingsCount = Booking::whereIn('status', ['pending', 'approved'])
             ->whereDate('start_time', $selectedDate)
             ->count();
         $pendingCount = Booking::where('status', 'pending')->count();
+        $approvedCount = Booking::where('status', 'approved')->count();
+
+        $chartLabels = [];
+        $chartValues = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $day = now()->subDays($i);
+            $chartLabels[] = $day->translatedFormat('D');
+            $chartValues[] = Booking::whereIn('status', ['approved', 'pending'])
+                ->whereDate('start_time', $day->toDateString())
+                ->count();
+        }
+
+        $recommendedRoom = Room::where('is_active', true)
+            ->orderByDesc('capacity')
+            ->first();
+
+        $todaySchedules = Booking::with(['room', 'user'])
+            ->whereIn('status', ['approved', 'pending'])
+            ->whereDate('start_time', $selectedDate)
+            ->orderBy('start_time')
+            ->get();
+
+        $recentBookings = Booking::with(['room', 'user'])
+            ->latest()
+            ->take(4)
+            ->get();
+
+        $totalAllBookings = Booking::count();
+        $rejectedOrCancelledCount = Booking::whereIn('status', ['rejected', 'cancelled'])->count();
+        $utilizationRate = $totalAllBookings > 0
+            ? round(($approvedCount / $totalAllBookings) * 100)
+            : 0;
 
         return view('dashboard', compact(
-            'rooms',
             'selectedDate',
-            'activeRoomsCount',
+            'totalRoomsCount',
             'todayBookingsCount',
-            'pendingCount'
+            'pendingCount',
+            'approvedCount',
+            'chartLabels',
+            'chartValues',
+            'recommendedRoom',
+            'todaySchedules',
+            'recentBookings',
+            'utilizationRate',
+            'rejectedOrCancelledCount'
         ));
     })->name('dashboard');
-
-    Route::get('/bookings', [BookingController::class, 'index'])->name('bookings.index');
-    Route::get('/bookings/create', [BookingController::class, 'create'])->name('bookings.create');
-    Route::post('/bookings', [BookingController::class, 'store'])->name('bookings.store');
-    Route::patch('/bookings/{booking}/cancel', [BookingController::class, 'cancel'])->name('bookings.cancel');
-
-    Route::middleware('admin')->group(function () {
-        Route::patch('/bookings/{booking}/status', [BookingController::class, 'updateStatus'])->name('bookings.status');
-    });
 });
+
+Route::middleware(['auth', 'verified', 'admin'])
+    ->prefix('admin')
+    ->group(function () {
+        Route::resource('rooms', RoomController::class);
+        Route::get('/bookings/history', [BookingController::class, 'history'])->name('admin.bookings.history');
+    });
 
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

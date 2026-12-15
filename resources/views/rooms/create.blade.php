@@ -22,21 +22,22 @@
               class="space-y-4">
             @csrf
 
-            <!-- Box Upload Foto Ruangan (Vertikal / Full Width di dalam kartu) -->
+            <!-- Box Upload Foto Ruangan (Bisa Lebih dari 1 Foto) -->
             <div>
                 <label class="block text-xs font-semibold text-[#00336C] mb-1">
-                    Foto Ruangan <span class="text-red-600">*</span>
+                    Foto Ruangan (Bisa pilih lebih dari 1) <span class="text-red-600">*</span>
                 </label>
 
-                <label for="photo"
+                <label for="photos"
                        id="photo-dropzone"
                        class="block w-full rounded-xl border-2 border-dashed border-slate-300 bg-[#F4F8FC]/60 hover:border-[#0093DD] hover:bg-[#F4F8FC] transition cursor-pointer p-4">
                     <input type="file"
-                           id="photo"
-                           name="photo"
+                           id="photos"
+                           name="photos[]"
                            accept="image/png,image/jpeg,image/webp"
+                           multiple
                            required
-                           onchange="previewRoomPhoto(this)"
+                           onchange="previewRoomPhotos(this)"
                            class="sr-only">
 
                     <!-- Tampilan Default Box Upload -->
@@ -47,27 +48,25 @@
                             </svg>
                         </div>
                         <div class="text-xs font-semibold text-[#00336C]">
-                            Klik untuk memilih foto ruangan
+                            Klik untuk memilih satu atau beberapa foto ruangan
                         </div>
                         <div class="text-[11px] text-slate-500 mt-1">
-                            Format JPG, JPEG, PNG, atau WEBP (maks. 2 MB)
+                            Tahan Ctrl / Shift untuk pilih banyak foto • JPG, JPEG, PNG, atau WEBP
                         </div>
                     </div>
 
-                    <!-- Preview Foto di Dalam Box -->
+                    <!-- Preview Beberapa Foto di Dalam Box -->
                     <div id="photo-preview-wrapper" class="hidden">
-                        <img id="photo-preview"
-                             src=""
-                             alt="Preview Foto Ruangan"
-                             class="w-full h-52 object-cover rounded-lg border border-slate-200">
-                        <div class="mt-2.5 flex items-center justify-between text-xs text-slate-600">
-                            <span id="photo-filename" class="truncate font-medium text-[#00336C]"></span>
-                            <span class="text-[#0093DD] font-medium shrink-0 ml-2">Ganti foto</span>
+                        <div id="photo-preview-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+                        <div class="mt-3 pt-2.5 border-t border-slate-200/80 flex items-center justify-between text-xs text-slate-600">
+                            <span id="photo-count" class="font-medium text-[#00336C]"></span>
+                            <span class="text-[#0093DD] font-medium shrink-0 ml-2">Tambah / ganti foto</span>
                         </div>
                     </div>
                 </label>
 
-                <x-input-error :messages="$errors->get('photo')" class="mt-1 text-xs" />
+                <x-input-error :messages="$errors->get('photos')" class="mt-1 text-xs" />
+                <x-input-error :messages="$errors->get('photos.*')" class="mt-1 text-xs" />
             </div>
 
             <div>
@@ -153,27 +152,44 @@
     </div>
 
     <script>
-        function previewRoomPhoto(input) {
+        function previewRoomPhotos(input) {
             const placeholder = document.getElementById('photo-placeholder');
             const previewWrapper = document.getElementById('photo-preview-wrapper');
-            const previewImg = document.getElementById('photo-preview');
-            const filenameEl = document.getElementById('photo-filename');
+            const previewGrid = document.getElementById('photo-preview-grid');
+            const countEl = document.getElementById('photo-count');
 
-            if (input.files && input.files[0]) {
-                const file = input.files[0];
-                const reader = new FileReader();
+            previewGrid.innerHTML = '';
 
-                reader.onload = function (e) {
-                    previewImg.src = e.target.result;
-                    filenameEl.textContent = file.name;
-                    placeholder.classList.add('hidden');
-                    previewWrapper.classList.remove('hidden');
-                };
+            if (input.files && input.files.length > 0) {
+                const files = Array.from(input.files);
+                countEl.textContent = files.length + ' foto dipilih';
+                placeholder.classList.add('hidden');
+                previewWrapper.classList.remove('hidden');
 
-                reader.readAsDataURL(file);
+                files.forEach(function (file, index) {
+                    const card = document.createElement('div');
+                    card.className = 'rounded-lg border border-slate-200 bg-white p-1.5';
+
+                    const img = document.createElement('img');
+                    img.alt = 'Preview Foto ' + (index + 1);
+                    img.className = 'w-full h-28 object-cover rounded-md block';
+
+                    const caption = document.createElement('div');
+                    caption.textContent = file.name;
+                    caption.className = 'mt-1 text-[11px] text-slate-600 truncate';
+
+                    const reader = new FileReader();
+                    reader.onload = function (e) {
+                        img.src = e.target.result;
+                    };
+                    reader.readAsDataURL(file);
+
+                    card.appendChild(img);
+                    card.appendChild(caption);
+                    previewGrid.appendChild(card);
+                });
             } else {
-                previewImg.src = '';
-                filenameEl.textContent = '';
+                countEl.textContent = '';
                 previewWrapper.classList.add('hidden');
                 placeholder.classList.remove('hidden');
             }

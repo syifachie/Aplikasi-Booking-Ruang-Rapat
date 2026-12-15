@@ -27,7 +27,7 @@
 
                     @if (Route::has('bookings.index'))
                         <a href="{{ route('bookings.index') }}"
-                           class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition {{ request()->routeIs('bookings.*') ? 'border-[#0093DD] text-[#00336C] font-semibold' : 'border-transparent text-slate-600 hover:text-[#00336C] hover:border-slate-300' }}">
+                           class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition {{ request()->routeIs('bookings.*') && !request()->routeIs('admin.bookings.history') ? 'border-[#0093DD] text-[#00336C] font-semibold' : 'border-transparent text-slate-600 hover:text-[#00336C] hover:border-slate-300' }}">
                             Daftar Pemesanan
                         </a>
                     @endif
@@ -36,6 +36,13 @@
                         <a href="{{ route('rooms.index') }}"
                            class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition {{ request()->routeIs('rooms.*') ? 'border-[#0093DD] text-[#00336C] font-semibold' : 'border-transparent text-slate-600 hover:text-[#00336C] hover:border-slate-300' }}">
                             Kelola Ruangan
+                        </a>
+                    @endif
+
+                    @if (Auth::user()->role === 'admin' && Route::has('admin.bookings.history'))
+                        <a href="{{ route('admin.bookings.history') }}"
+                           class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition {{ request()->routeIs('admin.bookings.history') ? 'border-[#0093DD] text-[#00336C] font-semibold' : 'border-transparent text-slate-600 hover:text-[#00336C] hover:border-slate-300' }}">
+                            Riwayat
                         </a>
                     @endif
                 </div>
@@ -95,7 +102,7 @@
             </x-responsive-nav-link>
 
             @if (Route::has('bookings.index'))
-                <x-responsive-nav-link :href="route('bookings.index')" :active="request()->routeIs('bookings.*')">
+                <x-responsive-nav-link :href="route('bookings.index')" :active="request()->routeIs('bookings.*') && !request()->routeIs('admin.bookings.history')">
                     Daftar Pemesanan
                 </x-responsive-nav-link>
             @endif
@@ -103,6 +110,12 @@
             @if (Auth::user()->role === 'admin' && Route::has('rooms.index'))
                 <x-responsive-nav-link :href="route('rooms.index')" :active="request()->routeIs('rooms.*')">
                     Kelola Ruangan
+                </x-responsive-nav-link>
+            @endif
+
+            @if (Auth::user()->role === 'admin' && Route::has('admin.bookings.history'))
+                <x-responsive-nav-link :href="route('admin.bookings.history')" :active="request()->routeIs('admin.bookings.history')">
+                    Riwayat
                 </x-responsive-nav-link>
             @endif
         </div>

@@ -8,9 +8,20 @@ use Illuminate\Support\Facades\Storage;
 
 class RoomController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $rooms = Room::orderBy('name')->paginate(10);
+        $query = Room::query()->orderBy('name', 'asc');
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('location', 'like', "%{$search}%")
+                  ->orWhere('facilities', 'like', "%{$search}%");
+            });
+        }
+
+        $rooms = $query->paginate(10)->withQueryString();
 
         return view('rooms.index', compact('rooms'));
     }
@@ -23,46 +34,37 @@ class RoomController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'photo'      => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
-            'name'       => ['required', 'string', 'max:255', 'unique:rooms,name'],
-            'location'   => ['required', 'string', 'max:255'],
-            'capacity'   => ['required', 'integer', 'min:1', 'max:1000'],
+            'name' => ['required', 'string', 'max:255'],
+            'location' => ['required', 'string', 'max:255'],
+            'capacity' => ['required', 'integer', 'min:1', 'max:1000'],
             'facilities' => ['required', 'string', 'max:1000'],
-            'is_active'  => ['nullable', 'boolean'],
-        ], [
-            'photo.required'      => 'Foto ruangan wajib diunggah.',
-            'photo.image'         => 'File harus berupa gambar.',
-            'photo.mimes'         => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
-            'photo.max'           => 'Ukuran foto maksimal 2 MB.',
-            'name.required'       => 'Nama ruangan wajib diisi.',
-            'name.unique'         => 'Nama ruangan sudah digunakan.',
-            'location.required'   => 'Lokasi ruangan wajib diisi.',
-            'capacity.required'   => 'Kapasitas ruangan wajib diisi.',
-            'capacity.integer'    => 'Kapasitas harus berupa angka bulat.',
-            'capacity.min'        => 'Kapasitas minimal 1 orang.',
-            'capacity.max'        => 'Kapasitas maksimal 1000 orang.',
-            'facilities.required' => 'Fasilitas ruangan wajib diisi.',
+            'is_active' => ['nullable'],
+            'photos' => ['required', 'array', 'min:1'],
+            'photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
         ]);
 
-        $photoPath = $request->file('photo')->store('rooms', 'public');
+        $savedPhotos = [];
+        if ($request->hasFile('photos')) {
+            foreach ($request->file('photos') as $file) {
+                if ($file && $file->isValid()) {
+                    $savedPhotos[] = $file->store('rooms', 'public');
+                }
+            }
+        }
 
         Room::create([
-            'photo'      => $photoPath,
-            'name'       => $validated['name'],
-            'location'   => $validated['location'],
-            'capacity'   => $validated['capacity'],
+            'name' => $validated['name'],
+            'location' => $validated['location'],
+            'capacity' => $validated['capacity'],
             'facilities' => $validated['facilities'],
-            'is_active'  => $request->boolean('is_active'),
+            'is_active' => $request->boolean('is_active', true),
+            'photo' => $savedPhotos[0] ?? null,
+            'photos' => $savedPhotos,
         ]);
 
         return redirect()
             ->route('rooms.index')
-            ->with('status', 'Ruang Rapat berhasil ditambahkan');
-    }
-
-    public function show(Room $room)
-    {
-        return redirect()->route('rooms.edit', $room);
+            ->with('status', 'Ruangan dan foto berhasil ditambahkan.');
     }
 
     public function edit(Room $room)
@@ -72,71 +74,104 @@ class RoomController extends Controller
 
     public function update(Request $request, Room $room)
     {
-        $photoRule = empty($room->photo)
-            ? ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048']
-            : ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'];
-
         $validated = $request->validate([
-            'photo'      => $photoRule,
-            'name'       => ['required', 'string', 'max:255', 'unique:rooms,name,' . $room->id],
-            'location'   => ['required', 'string', 'max:255'],
-            'capacity'   => ['required', 'integer', 'min:1', 'max:1000'],
+            'name' => ['required', 'string', 'max:255'],
+            'location' => ['required', 'string', 'max:255'],
+            'capacity' => ['required', 'integer', 'min:1', 'max:1000'],
             'facilities' => ['required', 'string', 'max:1000'],
-            'is_active'  => ['nullable', 'boolean'],
-        ], [
-            'photo.required'      => 'Foto ruangan wajib diunggah.',
-            'photo.image'         => 'File harus berupa gambar.',
-            'photo.mimes'         => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
-            'photo.max'           => 'Ukuran foto maksimal 2 MB.',
-            'name.required'       => 'Nama ruangan wajib diisi.',
-            'name.unique'         => 'Nama ruangan sudah digunakan.',
-            'location.required'   => 'Lokasi ruangan wajib diisi.',
-            'capacity.required'   => 'Kapasitas ruangan wajib diisi.',
-            'capacity.integer'    => 'Kapasitas harus berupa angka bulat.',
-            'capacity.min'        => 'Kapasitas minimal 1 orang.',
-            'capacity.max'        => 'Kapasitas maksimal 1000 orang.',
-            'facilities.required' => 'Fasilitas ruangan wajib diisi.',
+            'is_active' => ['nullable'],
+            'photos' => ['nullable', 'array'],
+            'photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            'remove_photos' => ['nullable', 'array'],
+            'remove_photos.*' => ['string'],
         ]);
 
-        $data = [
-            'name'       => $validated['name'],
-            'location'   => $validated['location'],
-            'capacity'   => $validated['capacity'],
-            'facilities' => $validated['facilities'],
-            'is_active'  => $request->boolean('is_active'),
-        ];
-
-        if ($request->hasFile('photo')) {
-            if (! empty($room->photo) && Storage::disk('public')->exists($room->photo)) {
-                Storage::disk('public')->delete($room->photo);
+        $currentPhotos = [];
+        if (is_array($room->photos)) {
+            $currentPhotos = $room->photos;
+        } elseif (is_string($room->photos) && $room->photos !== '') {
+            $decoded = json_decode($room->photos, true);
+            if (is_array($decoded)) {
+                $currentPhotos = $decoded;
             }
-
-            $data['photo'] = $request->file('photo')->store('rooms', 'public');
         }
 
-        $room->update($data);
+        if (! empty($room->photo) && ! in_array($room->photo, $currentPhotos, true)) {
+            array_unshift($currentPhotos, $room->photo);
+        }
+
+        $toRemove = $validated['remove_photos'] ?? [];
+        if (! empty($toRemove)) {
+            $currentPhotos = array_values(array_filter($currentPhotos, function ($path) use ($toRemove) {
+                if (in_array($path, $toRemove, true)) {
+                    if (! str_starts_with($path, 'http://') && ! str_starts_with($path, 'https://')) {
+                        $clean = ltrim(preg_replace('#^(storage/|public/)#', '', ltrim($path, '/')), '/');
+                        if (! str_starts_with($clean, 'images/') && Storage::disk('public')->exists($clean)) {
+                            Storage::disk('public')->delete($clean);
+                        }
+                    }
+                    return false;
+                }
+                return true;
+            }));
+        }
+
+        if ($request->hasFile('photos')) {
+            foreach ($request->file('photos') as $file) {
+                if ($file && $file->isValid()) {
+                    $path = $file->store('rooms', 'public');
+                    if (! in_array($path, $currentPhotos, true)) {
+                        $currentPhotos[] = $path;
+                    }
+                }
+            }
+        }
+
+        $currentPhotos = array_values(array_unique(array_filter($currentPhotos)));
+
+        $room->update([
+            'name' => $validated['name'],
+            'location' => $validated['location'],
+            'capacity' => $validated['capacity'],
+            'facilities' => $validated['facilities'],
+            'is_active' => $request->boolean('is_active', false),
+            'photo' => $currentPhotos[0] ?? null,
+            'photos' => $currentPhotos,
+        ]);
 
         return redirect()
             ->route('rooms.index')
-            ->with('status', 'Data Ruang Rapat berhasil diperbarui');
+            ->with('status', 'Data ruangan dan foto slide berhasil diperbarui.');
     }
 
     public function destroy(Room $room)
     {
-        if ($room->bookings()->whereIn('status', ['pending', 'approved'])->exists()) {
-            return redirect()
-                ->route('rooms.index')
-                ->with('error', 'Ruang Rapat tidak dapat dihapus karena memiliki jadwal yang aktif.');
+        $allPhotos = [];
+        if (is_array($room->photos)) {
+            $allPhotos = array_merge($allPhotos, $room->photos);
+        } elseif (is_string($room->photos) && $room->photos !== '') {
+            $decoded = json_decode($room->photos, true);
+            if (is_array($decoded)) {
+                $allPhotos = array_merge($allPhotos, $decoded);
+            }
+        }
+        if (! empty($room->photo)) {
+            $allPhotos[] = $room->photo;
         }
 
-        if (! empty($room->photo) && Storage::disk('public')->exists($room->photo)) {
-            Storage::disk('public')->delete($room->photo);
+        foreach (array_unique(array_filter($allPhotos)) as $path) {
+            if (! str_starts_with($path, 'http://') && ! str_starts_with($path, 'https://')) {
+                $clean = ltrim(preg_replace('#^(storage/|public/)#', '', ltrim($path, '/')), '/');
+                if (! str_starts_with($clean, 'images/') && Storage::disk('public')->exists($clean)) {
+                    Storage::disk('public')->delete($clean);
+                }
+            }
         }
 
         $room->delete();
 
         return redirect()
             ->route('rooms.index')
-            ->with('status', 'Ruang Rapat berhasil dihapus');
+            ->with('status', 'Ruangan berhasil dihapus.');
     }
 }
