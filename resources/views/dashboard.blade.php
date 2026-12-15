@@ -69,7 +69,7 @@
                         Pesan Booking Masuk Terbaru
                     </h2>
                     <p style="margin:3px 0 0;font-size:12px;color:#64748B;">
-                        Setiap pengajuan formulir diproses otomatis oleh sistem (siapa cepat dia dapat) dan langsung masuk ke kotak pesan admin.
+                        Setiap pengajuan formulir diproses otomatis oleh sistem dan langsung masuk ke kotak pesan admin.
                     </p>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;">

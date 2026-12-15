@@ -14,7 +14,7 @@
                 Pesan Masuk &amp; Riwayat Booking
             </h1>
             <p style="margin:4px 0 0;font-size:13px;color:#64748B;">
-                Semua pengajuan dari formulir booking diproses otomatis oleh sistem (siapa cepat dia dapat) dan tercatat di sini.
+                Semua pengajuan dari formulir booking diproses otomatis oleh sistem dan tercatat di sini.
             </p>
         </div>
 

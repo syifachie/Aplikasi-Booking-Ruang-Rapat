@@ -392,7 +392,7 @@
                     Aturan Pemesanan
                 </div>
                 <div style="font-size:11px;color:#CBD5E1;line-height:1.45;">
-                    Booking diproses otomatis oleh sistem (siapa cepat dia dapat). Simpan screenshot jika diterima.
+                    Booking diproses otomatis oleh sistem. Simpan screenshot jika diterima.
                 </div>
             </div>
         </div>
