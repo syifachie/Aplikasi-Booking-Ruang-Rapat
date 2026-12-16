@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Division extends Model
 {
+    protected $table = 'divisions';
+    
     protected $fillable = [
         'name',
         'description',
